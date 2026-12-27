@@ -215,6 +215,55 @@ def sd(a):
     return math.sqrt(sum((v - m) ** 2 for v in a) / (len(a) - 1))
 
 
+class ErCap:
+    """BC exit and ER cap state; indices count completed trading sessions."""
+
+    def __init__(self):
+        self.was_on = False
+        self.last_exit = None
+        self.through = -1
+
+    def target(self, i, bc_on, er):
+        if not bc_on:
+            if self.was_on:
+                self.last_exit = i
+            self.through = -1
+        elif (self.last_exit is not None and i - self.last_exit <= 20
+              and er is not None and er < 0.30):
+            self.through = i + 9
+        self.was_on = bc_on
+        return 0 if not bc_on else 50 if i <= self.through else 100
+
+
+def bcer(qqq):
+    """B100 + ER target at the NEXT open, from split-adjusted QQQ closes."""
+    if len(qqq) < 252:
+        return {"ok": False, "error": "Not enough settled QQQ closes."}
+    dates, prices = zip(*qqq)
+    if (not all(math.isfinite(x) and x > 0 for x in prices)
+            or any(a >= b for a, b in zip(dates, dates[1:]))):
+        return {"ok": False, "error": "Invalid QQQ price or session sequence."}
+    returns = [b / a - 1 for a, b in zip(prices, prices[1:])]
+    if any(abs(r) > 0.25 for r in returns):
+        return {"ok": False, "error": "Check QQQ split adjustment."}
+    travel = [abs(b - a) for a, b in zip(prices, prices[1:])]
+    cap, c_on = ErCap(), True
+    for i in range(251, len(prices)):
+        fast, slow = sd(returns[i-20:i]), sd(returns[i-250:i])
+        b_on = fast * fast < 1.21 * (slow * slow)
+        high = max(prices[i-249:i+1])
+        if prices[i] < 0.80 * high:
+            c_on = False
+        elif prices[i] > 0.90 * high:
+            c_on = True
+        path = sum(travel[i-20:i])
+        er = abs(prices[i] - prices[i-20]) / path if path else None
+        target = cap.target(i, b_on and c_on, er)
+    return dict(ok=True, date=dates[-1], b=b_on, c=c_on, er_active=target == 50,
+                target_pct=target, ratio=fast / slow if slow else None,
+                drawdown=prices[-1] / high - 1, er20=er)
+
+
 def gate(dates, closes):
     """The three gates, computed exactly as spec.py does."""
     n = len(closes)
@@ -777,6 +826,7 @@ def build_payload(prev_date=None):
     return {
         "updated": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
         "gate": g,
+        "bcer": bcer(qqq),
         "markets": markets(),
         "headlines": headlines(),
         "weather": weather(),

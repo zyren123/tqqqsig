@@ -89,6 +89,20 @@ section > h2:first-child{margin-top:0}
   .r-read section{min-width:0}
 }
 
+.signal-panel{margin:0 0 30px}
+.signal-panel h2{margin:0 0 12px;display:flex;align-items:baseline;gap:12px}
+.signal-panel h2 small{font:500 10px var(--mono);letter-spacing:.10em;color:var(--ink2)}
+.signal-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,230px),1fr));gap:10px}
+.signal-card{padding:13px 15px;background:var(--card);border:1px solid var(--rule2);border-top:3px solid var(--ink3)}
+.signal-card.on{border-top-color:var(--go)}.signal-card.off{border-top-color:var(--stop)}
+.signal-card.half{border-top-color:var(--sma50)}
+.signal-card h3{margin:0;font:600 14px/1.4 var(--sans)}
+.signal-status{display:block;font:750 26px/1.2 var(--sans);margin:6px 0}
+.on .signal-status{color:var(--go)}.off .signal-status{color:var(--stop)}
+.half .signal-status{color:var(--sma50)}
+.signal-card p,.signal-source{margin:4px 0 0;color:var(--ink2);font-size:13px;line-height:1.55}
+.signal-source{margin:8px 0}
+
 /* ------------------------------------------------------------ verdict --- */
 .verdict{padding:0 0 2px}
 .verdict .big{font-family:var(--sans);font-weight:800;font-stretch:112%;
@@ -192,7 +206,7 @@ section > h2:first-child{margin-top:0}
 
 <script>
 (function () {
-  var BUILD = "2026-11-09a";
+  var BUILD = "2026-12-27-bcer";
 
   // Where the edition comes from. The page cannot build it itself: Yahoo and
   // all but four of the RSS feeds refuse cross-origin browser requests, so
@@ -537,9 +551,40 @@ section > h2:first-child{margin-top:0}
       '<b>B</b> in Treasuries. '+note+'</div></div>';
   }
 
+  function strategySummary(g, b, source){
+    var origOK = g && g.ok && (g.signal === 1 || g.signal === 0);
+    var bOK = b && b.ok && typeof b.b === "boolean" && typeof b.c === "boolean" &&
+      typeof b.er_active === "boolean" && [0,50,100].indexOf(b.target_pct) >= 0 &&
+      b.date && (!origOK || b.date === g.date);
+    function card(name, cls, status, allocation, detail, date, timing){
+      return '<article class="signal-card '+cls+'"><h3>'+name+'</h3>'+
+        '<strong class="signal-status">'+status+'</strong><b>'+allocation+'</b>'+
+        '<p>'+detail+'</p><p>'+esc(date)+' · '+timing+'</p></article>';
+    }
+    function unknown(name){
+      return '<article class="signal-card"><h3>'+name+'</h3>'+
+        '<strong class="signal-status">暂无读数</strong><p>缺少同一收盘日的有效数据。</p></article>';
+    }
+    var original = !origOK ? unknown("原始三门") : card("原始三门",
+      g.signal ? "on" : "off", g.signal ? "开启" : "关闭",
+      g.signal ? "100% TQQQ" : "0% TQQQ · 长期美债",
+      "A、B、C 三门合并，连续两日确认。", g.date, "信号对应下一交易日收盘");
+    var er = bOK && b.er20 != null ? "（"+Number(b.er20).toFixed(3)+"）" : "";
+    var model = !bOK ? unknown("B100 + ER") : card("B100 + ER",
+      b.target_pct === 0 ? "off" : b.target_pct === 50 ? "half" : "on",
+      b.target_pct === 0 ? "关闭" : b.target_pct === 50 ? "开启 · 限仓" : "开启",
+      b.target_pct+"% TQQQ"+(b.target_pct < 100 ? " · "+(100-b.target_pct)+"% 短债" : ""),
+      "B 波动门"+(b.b ? "开" : "关")+" · C 回撤门"+(b.c ? "开" : "关")+
+      " · ER 限仓"+(b.er_active ? "生效" : "未启用")+er, b.date, "信号对应下一交易日开盘");
+    var note = source === "live" ? "数据：已收盘的 QQQ 日线（美东）。" :
+      "备用快照：不是实时行情，请核对卡片中的收盘日。";
+    return '<div class="signal-panel" lang="zh-CN"><h2>策略状态 <small>STRATEGY SIGNALS</small></h2>'+
+      '<div class="signal-grid">'+original+model+'</div><p class="signal-source">'+note+'</p></div>';
+  }
+
   function gateHtml(g, params){
     if(!g || !g.ok){
-      return h2("The Gate")+'<div class="verdict unk"><div class="big">Unavailable</div>'+
+      return h2("Original three-gate details")+'<div class="verdict unk"><div class="big">Unavailable</div>'+
         '<div class="sub">'+esc((g&&g.error)||"No reading produced.")+'</div></div>';
     }
     var hold = g.signal === 1;
@@ -560,7 +605,7 @@ section > h2:first-child{margin-top:0}
       {lab:"Drawdown", sm:Math.round((params.dd_exit+g.dd)*100)+" points of further fall before it exits",
        ok:g.g3, num:(g.dd*100).toFixed(1)+"%", t:"exit below −20%"}
     ];
-    return h2("The Gate")+
+    return h2("Original three-gate details")+
       '<div class="verdict '+(hold?"go":"stop")+'">'+
         '<div class="big">'+(hold?"Hold TQQQ":"Hold Treasuries")+'</div>'+
         (hold?'':'<div class="tiny">20-year Treasuries &mdash; TLT, or VGLT / SPTL.</div>')+
@@ -659,6 +704,7 @@ section > h2:first-child{margin-top:0}
     var html =
       (offline ? '<div class="msg">Offline &mdash; showing the last edition you loaded.</div>' : '') +
       '<section class="r-verdict">' +
+        strategySummary(g, live.bcer, offline ? "file" : live._src) +
         gateHtml(g, live.params||{rv_thr:0.35,vr_thr:1.10,dd_exit:0.20}) +
       '</section>' +
       '<section class="r-side">' + marketsHtml(live.markets) +

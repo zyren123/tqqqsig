@@ -36,4 +36,21 @@ Computed on QQQ closes. The tested rule (`tqqq-strategy/spec.py`) uses the
 Nasdaq-100 and total returns; QQQ price tracks it at 99.98% signal agreement
 across 6,646 sessions. Reads the prior close; act at the next one.
 
+## B100 + ER
+
+A second, independent reading uses the same settled QQQ session, at full
+price precision. B is open when 20-day sample volatility is below 1.10 times
+250-day sample volatility. C closes below 80% of the rolling 250-session
+high and reopens above 90%; between the thresholds it keeps its state.
+
+BC off means 0% TQQQ. BC on means 100%, except for the ER cap: within 20
+trading sessions of a BC on-to-off transition, ER20 below 0.30 caps TQQQ at
+50% for 10 sessions including the signal's execution day. Another qualifying
+close restarts the cap; BC off clears it. ER20 is the absolute change over
+20 sessions divided by the sum of the 20 absolute daily price changes.
+The rest is short Treasury bills. A settled close sets the next regular
+opening target. This model has no A gate, two-day wait, or VB leg.
+Existing charts, historical returns and the spell list describe the original
+three-gate strategy only. Neither strategy places orders.
+
 Not investment advice.
